@@ -45,17 +45,25 @@ function put(url,headers,file,bar){
   });
 }
 
+const PARALLEL=4; // 同時に送るファイル数
 $("go").onclick=async()=>{
   const pw=$("pw").value, files=[...$("files").files];
   if(!window.SIGN_URL||SIGN_URL.includes("xxxx")){alert("config.js の SIGN_URL を設定してください");return}
   if(!pw||!files.length){alert("パスワードとファイルを選んでください");return}
   try{localStorage.setItem("pw",pw)}catch(e){}
-  $("go").disabled=true; $("list").innerHTML=""; let ok=0, ng=0;
-  for(const f of files){
+  $("go").disabled=true; $("list").innerHTML=""; let ok=0, ng=0, next=0, stop=false;
+  const t0=Date.now();
+  const show=()=>{$("summary").textContent="完了 "+ok+" / 失敗 "+ng+" / 全 "+files.length+
+    (next>=files.length&&ok+ng===files.length?" ("+((Date.now()-t0)/1000).toFixed(0)+"秒)":"")};
+  const rows=files.map(f=>{
     const row=document.createElement("div"); row.className="row";
     row.innerHTML="<span></span><div class=bar><div></div></div>";
+    row.firstChild.textContent=f.name+" ("+(f.size/1048576).toFixed(1)+" MB) 待機中";
+    $("list").appendChild(row); return row;
+  });
+  async function one(i){
+    const f=files[i], row=rows[i];
     row.firstChild.textContent=f.name+" ("+(f.size/1048576).toFixed(1)+" MB)";
-    $("list").appendChild(row);
     try{
       const r=await fetch(SIGN_URL,{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({password:pw,name:f.name,type:f.type||"application/octet-stream"})});
@@ -65,10 +73,14 @@ $("go").onclick=async()=>{
       row.classList.add("ok"); row.firstChild.textContent="✅ "+j.key; ok++;
     }catch(e){
       row.classList.add("ng"); row.firstChild.textContent="❌ "+f.name+": "+e.message; ng++;
-      if(String(e.message).includes("パスワード"))break;
+      if(String(e.message).includes("パスワード"))stop=true;
     }
+    show();
   }
-  $("summary").textContent="完了 "+ok+" / 失敗 "+ng;
+  async function worker(){ while(!stop&&next<files.length) await one(next++); }
+  show();
+  await Promise.all(Array.from({length:Math.min(PARALLEL,files.length)},worker));
+  show(); if(stop)$("summary").textContent+=" (パスワードが違うため中止)";
   $("go").disabled=false;
 };
 </script></body></html>

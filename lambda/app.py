@@ -12,6 +12,7 @@ import hmac
 import json
 import os
 import re
+import secrets
 
 import boto3
 from botocore.config import Config
@@ -61,8 +62,10 @@ def handler(event, context):
         return _resp(401, {"error": "パスワードが違います"})
 
     now = datetime.datetime.now(JST)
-    # 例: phone/2026-12-12/103015_IMG_0001.HEIC (同名ファイルの上書きを防ぐため時刻を付与)
-    key = f"{PREFIX}{now:%Y-%m-%d}/{now:%H%M%S}_{_safe_name(str(req.get('name', '')))}"
+    # 例: phone/2026-12-12/103015_a1b2c3_IMG_0001.HEIC
+    # 同じ名前のファイルを同時に送っても上書きされないよう、時刻と乱数を付ける
+    key = (f"{PREFIX}{now:%Y-%m-%d}/{now:%H%M%S}_{secrets.token_hex(3)}_"
+           f"{_safe_name(str(req.get('name', '')))}")
     ctype = str(req.get("type") or "application/octet-stream")[:100]
 
     url = s3.generate_presigned_url(
