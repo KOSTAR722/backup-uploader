@@ -1,0 +1,87 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: GitHub Pages のアップロード画面用に、S3 (Glacier Instant Retrieval) への署名付きURLを発行するLambda
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: アップロード先の既存バケット名 (このスタックと同じリージョン)
+  UploadPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: アップロード画面のパスワード (16文字以上のランダムな文字列を推奨)
+  AllowedOrigin:
+    Type: String
+    Description: GitHub Pages のオリジン (例 https://yourname.github.io 末尾スラッシュなし)
+  Prefix:
+    Type: String
+    Default: phone/
+    Description: S3キーの先頭 (Lambdaはこの下にしか書き込めない)
+
+Resources:
+  UploadRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: PutOnlyToPrefix
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject   # 書き込みのみ。読み取り・削除はできない
+                Resource: !Sub arn:aws:s3:::${BucketName}/${Prefix}*
+
+  UploadFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: app.handler
+      Code: ./app.py            # aws cloudformation package で S3 にアップされる
+      Role: !GetAtt UploadRole.Arn
+      Timeout: 10
+      MemorySize: 256
+      Environment:
+        Variables:
+          BUCKET: !Ref BucketName
+          UPLOAD_PASSWORD: !Ref UploadPassword
+          PREFIX: !Ref Prefix
+
+  UploadFunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !Ref UploadFunction
+      AuthType: NONE           # 認証はアプリ側のパスワードで行う
+      Cors:                    # GitHub Pages からの呼び出しだけを許可
+        AllowOrigins: [!Ref AllowedOrigin]
+        AllowMethods: [POST]
+        AllowHeaders: [content-type]
+        MaxAge: 3600
+
+  # 関数URLを公開するには InvokeFunctionUrl と InvokeFunction の両方の許可が必要
+  UrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref UploadFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+  InvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref UploadFunction
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  SignUrl:
+    Description: config.js の SIGN_URL に貼り付ける
+    Value: !Sub ${UploadFunctionUrl.FunctionUrl}sign
