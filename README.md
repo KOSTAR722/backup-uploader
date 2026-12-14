@@ -53,3 +53,29 @@ Source を「Deploy from a branch」、Branch を `main` / `/ (root)` にして�
   (パスワードや AWS キー) を入れないでください。パスワードは Lambda の環境変数にだけあります。
 - Lambda が書き込めるのは `phone/` 以下だけで、読み取り・削除はできません。
 - Glacier Instant Retrieval は最低保存期間 90 日、最低課金サイズ 128KB です。
+
+## Android の自動バックアップ (FolderSync)
+
+ブラウザを開いたままにしなくても、スマホから裏で自動アップロードできます。
+
+### AWS 側 (設定済み)
+
+- IAM ユーザー `backup-phone-android` … `phone/android/` への書き込みと一覧だけを許可。
+  **読み出しと削除はできない**ので、スマホをなくしてもバックアップは消されません。
+  アクセスキーはリポジトリの外 (`../android-access-key.txt`) にあります。
+- ライフサイクルルール `phone-to-glacier-ir` … `phone/` 以下を Glacier Instant Retrieval へ移す
+  (FolderSync が保存クラスを指定できないため)。移るまで最大 1 日ほどかかります。
+  途中で切れたマルチパートアップロードは 7 日で削除します。
+
+### スマホ側
+
+1. Google Play から FolderSync をインストール
+2. 「アカウント」→「+」→「Amazon S3」
+   - ログイン名: アクセスキーID / パスワード: シークレットキー / リージョン: ap-northeast-1
+3. 「フォルダペア」→「+」
+   - ローカルフォルダ: `DCIM/Camera` など
+   - リモートフォルダ: `kostar722-backup-905418136859/phone/android/`
+   - 同期の種類: **リモートフォルダへ** (片方向)
+   - **削除を同期しない** (削除は権限がないので失敗します)
+   - スケジュール: 1 日 1 回、または「フォルダを監視」で即時。モバイル回線で送りたくなければ Wi-Fi のみに
+4. Android の設定で FolderSync を**電池の最適化の対象外**にする (裏で止められないように)
