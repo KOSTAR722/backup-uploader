@@ -34,12 +34,13 @@ try{$("pw").value=localStorage.getItem("pw")||""}catch(e){}
 
 function put(url,headers,file,bar){
   return new Promise((ok,ng)=>{
-    const x=new XMLHttpRequest();
+    const x=new XMLHttpRequest(), t0=Date.now(); let sent=0;
     x.open("PUT",url);
     for(const k in headers)x.setRequestHeader(k,headers[k]);
-    x.upload.onprogress=e=>{if(e.lengthComputable)bar.style.width=(e.loaded/e.total*100)+"%"};
+    x.upload.onprogress=e=>{if(e.lengthComputable){sent=e.loaded/e.total*100;bar.style.width=sent+"%"}};
     x.onload=()=>x.status<300?ok():ng(new Error("S3 "+x.status));
-    x.onerror=()=>ng(new Error("通信エラー (S3のCORS設定を確認)"));
+    x.onerror=()=>ng(new Error("通信エラー (S3のCORS設定を確認) ["+((Date.now()-t0)/1000).toFixed(1)+"秒, 送信"+sent.toFixed(0)+"%, "+(file.type||"種類なし")+", "+file.size+"B]"));
+    x.ontimeout=()=>ng(new Error("タイムアウト"));
     x.send(file);
   });
 }
